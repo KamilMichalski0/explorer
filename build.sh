@@ -10,6 +10,9 @@ rm -rf build && mkdir -p $APP/Contents/MacOS $APP/Contents/Resources
 swiftc -O -swift-version 5 -o $APP/Contents/MacOS/Explorer Sources/*.swift
 cp Info.plist $APP/Contents/Info.plist
 cp -R Resources/ $APP/Contents/Resources/
+# App icon: the binary draws it (Sources/FolderArt.swift), iconutil packs it.
+$APP/Contents/MacOS/Explorer --render-icon build/AppIcon.iconset
+iconutil -c icns build/AppIcon.iconset -o $APP/Contents/Resources/AppIcon.icns
 SIGN=-
 for c in "$CERT" "Explorer Local" "DockMinimize Local"; do
   [[ -n $c ]] && security find-certificate -c "$c" >/dev/null 2>&1 && { SIGN=$c; break; }

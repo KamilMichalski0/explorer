@@ -142,6 +142,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         address.stringValue = target.path
         window?.title = FS.displayName(target)
         window?.representedURL = target
+        window?.standardWindowButton(.documentIconButton)?.image = FolderArt.icon(for: target)
         sidebar.reveal(target)
         watcher.watch(target) { [weak self] in self?.list.reload() }
         search.stringValue = ""

@@ -14,7 +14,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Log.write("launch \(CommandLine.arguments.dropFirst().joined(separator: " "))")
         installExitLogging()
         buildMainMenu()
-        NSApp.applicationIconImage = NSWorkspace.shared.icon(for: .folder)
         registerHotKey()
         if CommandLine.arguments.contains("--background") {
             NSApp.setActivationPolicy(.accessory)
@@ -194,6 +193,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.mainMenu = main
         NSApp.windowsMenu = windowMenu
     }
+}
+
+// Build step: `Explorer --render-icon <dir.iconset>` writes the app icon images and quits.
+if let i = CommandLine.arguments.firstIndex(of: "--render-icon"), i + 1 < CommandLine.arguments.count {
+    do { try FolderArt.renderIconset(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])); exit(0) }
+    catch { FileHandle.standardError.write("\(error)\n".data(using: .utf8)!); exit(1) }
 }
 
 // One instance at a time; a second launch just opens a window in the first one.

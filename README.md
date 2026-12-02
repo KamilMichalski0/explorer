@@ -24,6 +24,9 @@ browsing and managing files the Windows way.
   (same disk moves, another disk or Option copies).
 - Search field filters the current folder. Windows and tabs (Cmd+N, Cmd+T).
 - **Cmd+Option+E** anywhere opens a new Explorer window (like Win+E).
+- **Yellow folders** in the Windows colour scheme, with small glyphs on special folders
+  (home, Desktop, Documents, Downloads, Applications, iCloud...), and a matching app icon -
+  all drawn in code (`Sources/FolderArt.swift`).
 - Live refresh when files change, remembers the last folder, window size and columns.
 - Menu and UI follow the system language (English and Polish included).
 
@@ -55,6 +58,7 @@ Settings without UI (`defaults write pl.spartcom.explorer <key> <value>`):
 - `Sources/Sidebar.swift` - folder tree, drag and drop rules
 - `Sources/FileList.swift` - list, keys, rename, context menu, Quick Look
 - `Sources/BrowserWindow.swift` - window, address bar, navigation, search, status bar
+- `Sources/FolderArt.swift` - yellow folder icons and the app icon
 - `Sources/main.swift` - app, menu bar, windows and tabs, global shortcut
 
 `Explorer --snapshot out.png [folder]` renders the window to a PNG and quits

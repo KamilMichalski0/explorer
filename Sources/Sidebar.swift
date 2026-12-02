@@ -5,9 +5,11 @@ final class TreeNode {
     let url: URL?
     let title: String
     let isGroup: Bool
+    let isVolume: Bool
     var children: [TreeNode]?        // nil = not loaded yet
     private(set) lazy var icon: NSImage? = {
         guard let url else { return nil }
+        if !isVolume { return FolderArt.icon(for: url) }   // disks keep their macOS icons
         let i = NSWorkspace.shared.icon(forFile: url.path)
         i.size = NSSize(width: 16, height: 16)
         return i
@@ -17,12 +19,14 @@ final class TreeNode {
         url = nil
         self.title = title
         isGroup = true
+        isVolume = false
         self.children = children
     }
 
-    init(url: URL, title: String? = nil) {
+    init(url: URL, title: String? = nil, isVolume: Bool = false) {
         self.url = url.standardizedFileURL
         self.title = title ?? FS.displayName(url)
+        self.isVolume = isVolume
         isGroup = false
     }
 
@@ -89,7 +93,7 @@ final class SidebarController: NSObject, NSOutlineViewDataSource, NSOutlineViewD
                                             options: [.skipHiddenVolumes]) ?? [])
             .map { v -> TreeNode in
                 let name = (try? v.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
-                return TreeNode(url: v, title: name)
+                return TreeNode(url: v, title: name, isVolume: true)
             }
 
         roots = [TreeNode(group: L("sidebar.favorites"), children: favorites),

@@ -82,6 +82,10 @@ final class FileItem {
 
     var icon: NSImage {
         if let cachedIcon { return cachedIcon }
+        if isDirectory {                                   // yellow folders, like Explorer
+            cachedIcon = FolderArt.icon(for: url)
+            return cachedIcon!
+        }
         let i = NSWorkspace.shared.icon(forFile: url.path)
         i.size = NSSize(width: 16, height: 16)
         cachedIcon = i

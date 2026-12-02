@@ -40,6 +40,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
 
     private(set) var dir = FileManager.default.homeDirectoryForCurrentUser
     private var items: [FileItem] = []
+    private var noAccess = false
     private(set) var shown: [FileItem] = []
     var filter = "" { didSet { apply(keeping: selectedURLs) } }
 
@@ -100,9 +101,10 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         let keep = selecting ?? selectedURLs
         do {
             items = try FS.list(dir, hidden: true)
+            noAccess = false
         } catch {
             items = []
-            onStatus?(L("status.noAccess"))
+            noAccess = true
         }
         apply(keeping: keep)
     }
@@ -152,6 +154,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     private func updateStatus() {
+        if noAccess { onStatus?(L("status.noAccess")); return }
         var text = String(format: L("status.items"), shown.count)
         let sel = table.selectedRowIndexes.compactMap { $0 < shown.count ? shown[$0] : nil }
         if !sel.isEmpty {
