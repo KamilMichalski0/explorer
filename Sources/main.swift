@@ -86,6 +86,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `open -a Explorer /some/folder` and "Open With > Explorer".
     func application(_ app: NSApplication, open urls: [URL]) {
         for url in urls {
+            // pl-spartcom-explorer://reveal?path=/x/y opens /x with y selected (sent by FinderExplorer
+            // for "Show in Finder", where y may itself be a folder).
+            if url.scheme == "pl-spartcom-explorer", url.host == "reveal",
+               let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                   .queryItems?.first(where: { $0.name == "path" })?.value {
+                let item = URL(fileURLWithPath: path)
+                openWindow(at: item.deletingLastPathComponent(), selecting: [item])
+                continue
+            }
             if FS.isDirectory(url) { openWindow(at: url) }
             else { openWindow(at: url.deletingLastPathComponent(), selecting: [url]) }
         }

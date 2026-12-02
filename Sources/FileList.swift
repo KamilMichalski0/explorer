@@ -380,6 +380,9 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     }
 
     @objc func showInFinder() {
+        // Tell FinderExplorer (if it sends Finder's folders here) to leave this Finder window alone.
+        DistributedNotificationCenter.default().postNotificationName(
+            .init("pl.spartcom.explorer.opensFinder"), object: nil, userInfo: nil, deliverImmediately: true)
         if selectedURLs.isEmpty { NSWorkspace.shared.open(dir) }
         else { NSWorkspace.shared.activateFileViewerSelecting(selectedURLs) }
     }
