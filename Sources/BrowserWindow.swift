@@ -131,7 +131,8 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     func navigate(to url: URL, record: Bool = true, selecting: [URL] = []) {
         let target = url.standardizedFileURL
-        guard FS.isDirectory(target) else { NSSound.beep(); return }
+        guard FS.isDirectory(target) else { Log.write("navigate refused (not a folder): \(target.path)"); NSSound.beep(); return }
+        Log.write("navigate \(target.path)")
         if record, target != current {
             backStack.append(current)
             forwardStack.removeAll()
@@ -287,6 +288,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     }
 
     func windowWillClose(_ note: Notification) {
+        Log.write("window closed: \(current.path)")
         watcher.stop()
         onClose?(self)
     }

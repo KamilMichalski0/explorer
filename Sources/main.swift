@@ -10,6 +10,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        Log.trim()
+        Log.write("launch \(CommandLine.arguments.dropFirst().joined(separator: " "))")
+        installExitLogging()
         buildMainMenu()
         NSApp.applicationIconImage = NSWorkspace.shared.icon(for: .folder)
         registerHotKey()
@@ -36,6 +39,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
     }
+
+    func applicationWillTerminate(_ note: Notification) { Log.write("terminate (quit)") }
+
+    /// Records how the process ends, so a vanished window can be explained afterwards.
+    private func installExitLogging() {
+        atexit { Log.write("exit") }
+        for sig in [SIGTERM, SIGHUP, SIGINT] {
+            signal(sig, SIG_IGN)
+            let src = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            src.setEventHandler {
+                Log.write("signal \(sig) from another process")
+                exit(128 + sig)
+            }
+            src.resume()
+            signalSources.append(src)
+        }
+    }
+    private var signalSources: [DispatchSourceSignal] = []
 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
 

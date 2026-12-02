@@ -3,6 +3,33 @@ import AppKit
 
 func L(_ key: String) -> String { NSLocalizedString(key, comment: "") }
 
+/// Small diagnostic log in ~/Library/Logs/Explorer.log (launches, navigation, window closes,
+/// how the app ended). Trimmed to the last ~200 KB on launch.
+enum Log {
+    static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Explorer.log")
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+        return f
+    }()
+
+    static func trim() {
+        guard let data = try? Data(contentsOf: url), data.count > 400_000 else { return }
+        try? data.suffix(200_000).write(to: url)
+    }
+
+    static func write(_ text: String) {
+        let line = "\(stamp.string(from: Date())) [\(getpid())] \(text)\n"
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        guard let h = try? FileHandle(forWritingTo: url) else { return }
+        h.seekToEndOfFile()
+        h.write(line.data(using: .utf8)!)
+        try? h.close()
+    }
+}
+
 extension Notification.Name {
     static let showHiddenChanged = Notification.Name("ExplorerShowHiddenChanged")
 }
