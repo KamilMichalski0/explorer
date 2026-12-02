@@ -7,10 +7,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     let sidebar = SidebarController()
     let list = FileListController()
     var onClose: ((BrowserWindowController) -> Void)?
+    /// A tab torn off the strip: open it in a new window whose top left corner is near the point.
+    var onDetachTab: ((TabState, NSPoint) -> Void)?
 
     private let tabBar = TabBarView()
     private var tabs: [TabState] = []
     private var active = 0
+    /// Where the last background tab went, so the next one lands after it (like Chrome).
+    private var lastBackgroundTab: Int?
 
     private let address = NSTextField()
     private let search = NSSearchField()
@@ -52,6 +56,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         tabBar.onDuplicate = { [weak self] i in self?.duplicateTab(i) }
         tabBar.onCloseOthers = { [weak self] i in self?.closeOtherTabs(i) }
         tabBar.onCloseToRight = { [weak self] i in self?.closeTabsToRight(i) }
+        tabBar.onDetach = { [weak self] i, point in self?.detachTab(i, at: point) }
         NotificationCenter.default.addObserver(self, selector: #selector(hiddenChanged), name: .showHiddenChanged, object: nil)
         navigate(to: url, record: false)
         window.initialFirstResponder = list.table
@@ -224,6 +229,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// Shows tab `i` without saving the one being left (used after it was removed).
     private func load(_ i: Int) {
         active = i
+        lastBackgroundTab = nil
         let t = tabs[i]
         backStack = t.back
         forwardStack = t.forward
@@ -249,12 +255,15 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     /// Middle click or "Open in new tab": opens next to the current tab, in the background.
     func openInNewTab(_ url: URL) {
         saveActive()
-        tabs.insert(TabState(url: url.standardizedFileURL), at: active + 1)
+        let at = min((lastBackgroundTab.map { max($0, active) } ?? active) + 1, tabs.count)
+        tabs.insert(TabState(url: url.standardizedFileURL), at: at)
+        lastBackgroundTab = at
         refreshTabBar()
     }
 
     func closeTab(at i: Int) {
         guard tabs.indices.contains(i) else { return }
+        lastBackgroundTab = nil
         if tabs.count == 1 { window?.performClose(nil); return }
         saveActive()
         tabs.remove(at: i)
@@ -266,6 +275,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     @objc func closeTab(_ sender: Any?) { closeTab(at: active) }
 
     private func moveTab(_ from: Int, _ to: Int) {
+        lastBackgroundTab = nil
         saveActive()
         let t = tabs.remove(at: from)
         tabs.insert(t, at: to)
@@ -291,6 +301,23 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         saveActive()
         tabs.removeSubrange((i + 1)...)
         if active > i { load(i) } else { refreshTabBar() }
+    }
+
+    private func detachTab(_ i: Int, at point: NSPoint) {
+        guard tabs.count > 1 else { return }
+        saveActive()
+        let state = tabs[i]
+        closeTab(at: i)
+        onDetachTab?(state, point)
+    }
+
+    /// Takes over a tab torn off another window (its folder, history and selection).
+    func adopt(_ state: TabState) {
+        tabs = [state]
+        backStack = state.back
+        forwardStack = state.forward
+        active = 0
+        navigate(to: state.url, record: false, selecting: state.selection)
     }
 
     @objc func nextTab(_ sender: Any?) { activate((active + 1) % tabs.count) }

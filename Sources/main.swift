@@ -104,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windows.removeAll { $0 === closed }
             if self?.windows.isEmpty == true { NSApp.setActivationPolicy(.accessory) }
         }
+        wc.onDetachTab = { [weak self] state, point in self?.openWindow(tab: state, near: point) }
         if let last = windows.last?.window, let w = wc.window {
             w.setFrameTopLeftPoint(w.cascadeTopLeft(from: NSPoint(x: last.frame.minX, y: last.frame.maxY)))
         }
@@ -111,6 +112,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wc.showWindow(nil)
         NSApp.activate(ignoringOtherApps: true)
         return wc
+    }
+
+    /// A tab dragged out of a window: a new window under the mouse with that tab.
+    func openWindow(tab state: TabState, near point: NSPoint) {
+        let wc = openWindow(at: state.url)
+        wc.adopt(state)
+        if let w = wc.window {
+            // Put the new window's tab under the pointer, as if it was carried there.
+            w.setFrameTopLeftPoint(NSPoint(x: point.x - 160, y: point.y + 20))
+            if let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main {
+                w.setFrame(w.constrainFrameRect(w.frame, to: screen), display: false)   // stay on screen
+            }
+            w.makeKeyAndOrderFront(nil)
+        }
     }
 
     @objc func newWindow(_ sender: Any?) { openWindow() }

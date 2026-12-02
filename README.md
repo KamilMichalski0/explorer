@@ -23,7 +23,8 @@ browsing and managing files the Windows way.
 - **Drag and drop** within the app, onto tree folders, and to or from other apps
   (same disk moves, another disk or Option copies).
 - **Windows 11-style tabs** in the title bar: folder icon and name, close button, "+" for a
-  new tab (opens Home), drag to reorder, middle-click to close, right-click for Duplicate /
+  new tab (opens Home), drag to reorder, drag out of the strip to move a tab into a new window
+  (like Chrome), middle-click to close, right-click for Duplicate /
   Close Other Tabs / Close Tabs to the Right. Middle-click a folder or use "Open in New Tab"
   to open it in a background tab. Each tab keeps its own history, selection and scroll position.
   Cmd+T new tab, Cmd+W close tab, Ctrl+Tab / Ctrl+Shift+Tab switch, Cmd+1...9 pick a tab.

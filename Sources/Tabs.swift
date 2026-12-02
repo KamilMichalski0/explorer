@@ -43,6 +43,10 @@ final class TabBarView: NSView {
     var onDuplicate: ((Int) -> Void)?
     var onCloseOthers: ((Int) -> Void)?
     var onCloseToRight: ((Int) -> Void)?
+    /// Tab `index` was dropped outside the strip at a screen point.
+    var onDetach: ((Int, NSPoint) -> Void)?
+    var canDetach: Bool { tabViews.count > 1 }
+    static let detachDistance: CGFloat = 30
 
     /// Space left for the red, yellow and green window buttons.
     var leadingInset: CGFloat = 80 { didSet { needsLayout = true } }
@@ -207,29 +211,39 @@ final class TabItemView: NSView {
         if event.buttonNumber == 2 { bar?.onClose?(index) }
     }
 
-    /// Click selects; dragging sideways reorders.
+    /// Click selects; dragging sideways reorders; dragging up or down out of the strip and
+    /// letting go there moves the tab into a new window, like in Chrome.
     override func mouseDown(with event: NSEvent) {
         bar?.onSelect?(index)
         guard let window, let bar else { return }
-        let start = convert(event.locationInWindow, from: nil).x
-        let originX = frame.minX
+        let start = bar.convert(event.locationInWindow, from: nil)
+        let grabX = start.x - frame.minX                      // where in the tab it was grabbed
+        var outside = false
+        var dropPoint = NSPoint.zero
         while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            if e.type == .leftMouseUp { break }
-            let x = convert(e.locationInWindow, from: nil).x
+            if e.type == .leftMouseUp { dropPoint = window.convertPoint(toScreen: e.locationInWindow); break }
+            let p = bar.convert(e.locationInWindow, from: nil)
             if !isDragging {
-                if abs(x - start) < 4 { continue }
+                if abs(p.x - start.x) < 4 && abs(p.y - start.y) < 4 { continue }
                 isDragging = true
                 superview?.addSubview(self, positioned: .above, relativeTo: nil)   // keep on top while dragging
             }
-            let nx = min(max(originX + (bar.convert(e.locationInWindow, from: nil).x - (originX + start)),
-                             bar.leadingInset), bar.bounds.width - frame.width)
+            let nx = min(max(p.x - grabX, bar.leadingInset), bar.bounds.width - frame.width)
             setFrameOrigin(NSPoint(x: nx, y: frame.minY))
+            // Far enough above or below the strip: the tab will tear off (only if it is not the last one).
+            outside = bar.canDetach && (p.y < -TabBarView.detachDistance || p.y > bar.bounds.height + TabBarView.detachDistance)
+            alphaValue = outside ? 0.45 : 1
         }
-        if isDragging {
-            isDragging = false
-            let to = bar.slot(forCenterX: frame.midX)
-            if to != index { bar.onMove?(index, to) } else { bar.needsLayout = true }
+        guard isDragging else { return }
+        isDragging = false
+        alphaValue = 1
+        if outside {
+            bar.needsLayout = true
+            bar.onDetach?(index, dropPoint)
+            return
         }
+        let to = bar.slot(forCenterX: frame.midX)
+        if to != index { bar.onMove?(index, to) } else { bar.needsLayout = true }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
