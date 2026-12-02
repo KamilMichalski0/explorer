@@ -2,6 +2,13 @@
 // a folder icon, name and close button, a "+" button, drag to reorder, middle-click to close.
 import AppKit
 
+/// Something carried with the mouse after a tab left its strip: a new window, or the whole
+/// window when it had a single tab.
+protocol TabCarrier: AnyObject {
+    func move(to screenPoint: NSPoint)
+    func drop(at screenPoint: NSPoint)
+}
+
 /// Navigation state kept per tab while another tab is shown.
 struct TabState {
     var url: URL
@@ -43,8 +50,9 @@ final class TabBarView: NSView {
     var onDuplicate: ((Int) -> Void)?
     var onCloseOthers: ((Int) -> Void)?
     var onCloseToRight: ((Int) -> Void)?
-    /// Tab `index` was dropped outside the strip at a screen point.
-    var onDetach: ((Int, NSPoint) -> Void)?
+    /// Tab `index` was dragged out of the strip (screen point, where in the tab it was grabbed):
+    /// returns what follows the pointer from now on.
+    var onTearOff: ((Int, NSPoint, CGFloat) -> TabCarrier?)?
     var canDetach: Bool { tabViews.count > 1 }
     static let detachDistance: CGFloat = 30
 
@@ -211,37 +219,44 @@ final class TabItemView: NSView {
         if event.buttonNumber == 2 { bar?.onClose?(index) }
     }
 
-    /// Click selects; dragging sideways reorders; dragging up or down out of the strip and
-    /// letting go there moves the tab into a new window, like in Chrome.
+    /// Click selects; dragging along the strip reorders. Dragging out of the strip in any
+    /// direction tears the tab off into a new window right away, which then follows the
+    /// pointer until the button is released (like Chrome). With a single tab the drag moves
+    /// the whole window instead.
     override func mouseDown(with event: NSEvent) {
         bar?.onSelect?(index)
         guard let window, let bar else { return }
         let start = bar.convert(event.locationInWindow, from: nil)
         let grabX = start.x - frame.minX                      // where in the tab it was grabbed
-        var outside = false
-        var dropPoint = NSPoint.zero
-        while let e = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            if e.type == .leftMouseUp { dropPoint = window.convertPoint(toScreen: e.locationInWindow); break }
-            let p = bar.convert(e.locationInWindow, from: nil)
+        var carrier: TabCarrier?
+        while let e = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp], until: .distantFuture,
+                                      inMode: .eventTracking, dequeue: true) {
+            let screen = NSEvent.mouseLocation
+            if e.type == .leftMouseUp {
+                carrier?.drop(at: screen)
+                break
+            }
+            if let carrier { carrier.move(to: screen); continue }
+
+            let p = bar.convert(window.convertPoint(fromScreen: screen), from: nil)
             if !isDragging {
                 if abs(p.x - start.x) < 4 && abs(p.y - start.y) < 4 { continue }
                 isDragging = true
                 superview?.addSubview(self, positioned: .above, relativeTo: nil)   // keep on top while dragging
             }
+            let d = TabBarView.detachDistance
+            let left = p.y < -d || p.y > bar.bounds.height + d || p.x < -d || p.x > bar.bounds.width + d
+            if left || !bar.canDetach {
+                isDragging = false
+                carrier = bar.onTearOff?(index, screen, grabX)
+                carrier?.move(to: screen)
+                continue
+            }
             let nx = min(max(p.x - grabX, bar.leadingInset), bar.bounds.width - frame.width)
             setFrameOrigin(NSPoint(x: nx, y: frame.minY))
-            // Far enough above or below the strip: the tab will tear off (only if it is not the last one).
-            outside = bar.canDetach && (p.y < -TabBarView.detachDistance || p.y > bar.bounds.height + TabBarView.detachDistance)
-            alphaValue = outside ? 0.45 : 1
         }
         guard isDragging else { return }
         isDragging = false
-        alphaValue = 1
-        if outside {
-            bar.needsLayout = true
-            bar.onDetach?(index, dropPoint)
-            return
-        }
         let to = bar.slot(forCenterX: frame.midX)
         if to != index { bar.onMove?(index, to) } else { bar.needsLayout = true }
     }

@@ -7,8 +7,11 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     let sidebar = SidebarController()
     let list = FileListController()
     var onClose: ((BrowserWindowController) -> Void)?
-    /// A tab torn off the strip: open it in a new window whose top left corner is near the point.
-    var onDetachTab: ((TabState, NSPoint) -> Void)?
+    /// A tab torn off the strip (its state, the screen point, the grab offset inside the tab):
+    /// the app opens a window for it and returns the carrier that follows the mouse.
+    var onTearOffTab: ((TabState, NSPoint, CGFloat) -> TabCarrier?)?
+    /// The single tab was dragged: the app returns a carrier that moves this window.
+    var onCarryWindow: ((BrowserWindowController, NSPoint) -> TabCarrier?)?
 
     private let tabBar = TabBarView()
     private var tabs: [TabState] = []
@@ -56,7 +59,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         tabBar.onDuplicate = { [weak self] i in self?.duplicateTab(i) }
         tabBar.onCloseOthers = { [weak self] i in self?.closeOtherTabs(i) }
         tabBar.onCloseToRight = { [weak self] i in self?.closeTabsToRight(i) }
-        tabBar.onDetach = { [weak self] i, point in self?.detachTab(i, at: point) }
+        tabBar.onTearOff = { [weak self] i, point, grabX in self?.tearOff(i, at: point, grabX: grabX) }
         NotificationCenter.default.addObserver(self, selector: #selector(hiddenChanged), name: .showHiddenChanged, object: nil)
         navigate(to: url, record: false)
         window.initialFirstResponder = list.table
@@ -303,12 +306,44 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         if active > i { load(i) } else { refreshTabBar() }
     }
 
-    private func detachTab(_ i: Int, at point: NSPoint) {
-        guard tabs.count > 1 else { return }
+    private func tearOff(_ i: Int, at point: NSPoint, grabX: CGFloat) -> TabCarrier? {
+        guard tabs.count > 1 else { return onCarryWindow?(self, point) }
         saveActive()
         let state = tabs[i]
         closeTab(at: i)
-        onDetachTab?(state, point)
+        return onTearOffTab?(state, point, grabX)
+    }
+
+    // Used by the app to move tabs between windows.
+    var tabStripLeadingInset: CGFloat { tabBar.leadingInset }
+    var tabCount: Int { tabs.count }
+
+    /// The tab strip in screen coordinates (where dropped tabs are taken in).
+    var tabStripScreenRect: NSRect? {
+        guard let window, tabBar.window != nil else { return nil }
+        return window.convertToScreen(tabBar.convert(tabBar.bounds, to: nil))
+    }
+
+    /// The slot a tab dropped at screen x would take.
+    func tabSlot(forScreenX x: CGFloat) -> Int {
+        guard let rect = tabStripScreenRect, !tabs.isEmpty else { return 0 }
+        let width = tabBar.subviews.compactMap { $0 as? TabItemView }.first?.frame.width ?? TabBarView.maxTabWidth
+        let slot = Int(((x - rect.minX - tabBar.leadingInset) / width).rounded())
+        return min(max(slot, 0), tabs.count)
+    }
+
+    /// All tabs with the current one's live state saved, and which one is active.
+    func allTabs() -> (tabs: [TabState], active: Int) {
+        saveActive()
+        return (tabs, active)
+    }
+
+    /// Takes in tabs dragged from another window and shows the one that was active there.
+    func insertTabs(_ incoming: [TabState], at slot: Int, showing shown: Int = 0) {
+        saveActive()
+        let at = min(max(slot, 0), tabs.count)
+        tabs.insert(contentsOf: incoming, at: at)
+        load(at + min(max(shown, 0), incoming.count - 1))
     }
 
     /// Takes over a tab torn off another window (its folder, history and selection).

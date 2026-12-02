@@ -104,7 +104,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windows.removeAll { $0 === closed }
             if self?.windows.isEmpty == true { NSApp.setActivationPolicy(.accessory) }
         }
-        wc.onDetachTab = { [weak self] state, point in self?.openWindow(tab: state, near: point) }
+        wc.onTearOffTab = { [weak self] state, point, grabX in self?.tearOffWindow(state, at: point, grabX: grabX) }
+        wc.onCarryWindow = { [weak self] carried, point in
+            guard let self, let w = carried.window else { return nil }
+            let topLeft = NSPoint(x: w.frame.minX, y: w.frame.maxY)
+            return WindowCarrier(app: self, carried: carried, offset: NSPoint(x: point.x - topLeft.x, y: topLeft.y - point.y))
+        }
         if let last = windows.last?.window, let w = wc.window {
             w.setFrameTopLeftPoint(w.cascadeTopLeft(from: NSPoint(x: last.frame.minX, y: last.frame.maxY)))
         }
@@ -114,17 +119,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return wc
     }
 
-    /// A tab dragged out of a window: a new window under the mouse with that tab.
-    func openWindow(tab state: TabState, near point: NSPoint) {
+    /// A tab dragged out of a window: a new window appears at once with the tab under the pointer.
+    private func tearOffWindow(_ state: TabState, at point: NSPoint, grabX: CGFloat) -> TabCarrier? {
         let wc = openWindow(at: state.url)
         wc.adopt(state)
-        if let w = wc.window {
-            // Put the new window's tab under the pointer, as if it was carried there.
-            w.setFrameTopLeftPoint(NSPoint(x: point.x - 160, y: point.y + 20))
-            if let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? NSScreen.main {
-                w.setFrame(w.constrainFrameRect(w.frame, to: screen), display: false)   // stay on screen
-            }
-            w.makeKeyAndOrderFront(nil)
+        // Offset from the window's top left corner to the pointer: the grab point in the first tab.
+        let offset = NSPoint(x: wc.tabStripLeadingInset + grabX, y: TabBarView.tabHeight / 2 + 6)
+        let carrier = WindowCarrier(app: self, carried: wc, offset: offset)
+        carrier.move(to: point)
+        return carrier
+    }
+
+    /// The Explorer window whose tab strip is under a screen point, other than `excluded`.
+    func stripTarget(at point: NSPoint, excluding excluded: BrowserWindowController) -> BrowserWindowController? {
+        windows.first { wc in
+            wc !== excluded && wc.window?.isVisible == true && wc.window?.isMiniaturized == false
+                && (wc.tabStripScreenRect?.insetBy(dx: 0, dy: -8).contains(point) ?? false)
         }
     }
 
@@ -249,6 +259,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 if let i = CommandLine.arguments.firstIndex(of: "--render-icon"), i + 1 < CommandLine.arguments.count {
     do { try FolderArt.renderIconset(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])); exit(0) }
     catch { FileHandle.standardError.write("\(error)\n".data(using: .utf8)!); exit(1) }
+}
+
+/// Moves a window with the mouse (a torn-off tab, or a single-tab window being dragged).
+/// Over another window's tab strip it turns see-through; dropped there, its tabs join that window.
+final class WindowCarrier: TabCarrier {
+    private weak var app: AppDelegate?
+    private let carried: BrowserWindowController
+    private let offset: NSPoint                       // pointer position relative to the window's top left
+
+    init(app: AppDelegate, carried: BrowserWindowController, offset: NSPoint) {
+        self.app = app
+        self.carried = carried
+        self.offset = offset
+    }
+
+    func move(to p: NSPoint) {
+        guard let w = carried.window else { return }
+        w.setFrameTopLeftPoint(NSPoint(x: p.x - offset.x, y: p.y + offset.y))
+        w.alphaValue = app?.stripTarget(at: p, excluding: carried) != nil ? 0.55 : 1
+    }
+
+    func drop(at p: NSPoint) {
+        guard let w = carried.window else { return }
+        w.alphaValue = 1
+        if let target = app?.stripTarget(at: p, excluding: carried) {
+            let moving = carried.allTabs()
+            let slot = target.tabSlot(forScreenX: p.x)
+            w.close()
+            target.insertTabs(moving.tabs, at: slot, showing: moving.active)
+            target.window?.makeKeyAndOrderFront(nil)
+            return
+        }
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) ?? NSScreen.main {
+            w.setFrame(w.constrainFrameRect(w.frame, to: screen), display: true)   // stay on screen
+        }
+        w.makeKeyAndOrderFront(nil)
+    }
 }
 
 // One instance at a time; a second launch just opens a window in the first one.
