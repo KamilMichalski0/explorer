@@ -209,6 +209,9 @@ if !CommandLine.arguments.contains("--snapshot"),
     exit(0)
 }
 
+// Explorer does not restore windows, so never show the "reopen windows?" prompt after a crash.
+UserDefaults.standard.set(true, forKey: "ApplePersistenceIgnoreState")
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate
