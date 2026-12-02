@@ -11,7 +11,7 @@
 "menu.window" = "Window";
 "file.newWindow" = "New Window";
 "file.newTab" = "New Tab";
-"file.close" = "Close";
+"file.close" = "Close Window";
 "edit.selectAll" = "Select All";
 "edit.find" = "Search";
 "view.quickLook" = "Quick Look";
@@ -55,3 +55,11 @@
 "status.items" = "Items: %d";
 "status.selected" = "Selected: %d";
 "status.noAccess" = "No access to this folder";
+"tab.new" = "New Tab";
+"tab.duplicate" = "Duplicate Tab";
+"tab.close" = "Close Tab";
+"tab.closeOthers" = "Close Other Tabs";
+"tab.closeRight" = "Close Tabs to the Right";
+"tab.next" = "Next Tab";
+"tab.previous" = "Previous Tab";
+"menu.openInNewTab" = "Open in New Tab";

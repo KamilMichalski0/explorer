@@ -22,7 +22,12 @@ browsing and managing files the Windows way.
   New Text Document, Paste, Refresh, Show Hidden Files.
 - **Drag and drop** within the app, onto tree folders, and to or from other apps
   (same disk moves, another disk or Option copies).
-- Search field filters the current folder. Windows and tabs (Cmd+N, Cmd+T).
+- **Windows 11-style tabs** in the title bar: folder icon and name, close button, "+" for a
+  new tab (opens Home), drag to reorder, middle-click to close, right-click for Duplicate /
+  Close Other Tabs / Close Tabs to the Right. Middle-click a folder or use "Open in New Tab"
+  to open it in a background tab. Each tab keeps its own history, selection and scroll position.
+  Cmd+T new tab, Cmd+W close tab, Ctrl+Tab / Ctrl+Shift+Tab switch, Cmd+1...9 pick a tab.
+- Search field filters the current folder. New window with Cmd+N.
 - **Cmd+Option+E** anywhere opens a new Explorer window (like Win+E).
 - **Yellow folders** in the Windows colour scheme, with small glyphs on special folders
   (home, Desktop, Documents, Downloads, Applications, iCloud...), and a matching app icon -
@@ -59,10 +64,12 @@ Settings without UI (`defaults write pl.spartcom.explorer <key> <value>`):
 - `Sources/FileList.swift` - list, keys, rename, context menu, Quick Look
 - `Sources/BrowserWindow.swift` - window, address bar, navigation, search, status bar
 - `Sources/FolderArt.swift` - yellow folder icons and the app icon
-- `Sources/main.swift` - app, menu bar, windows and tabs, global shortcut
+- `Sources/Tabs.swift` - the tab strip
+- `Sources/main.swift` - app, menu bar, windows, global shortcut
 
-`Explorer --snapshot out.png [folder]` renders the window to a PNG and quits
-(handy for checking the UI without Screen Recording permission).
+`Explorer --snapshot out.png [folder] [more folders as tabs]` captures its own window as it
+appears on screen and quits (an app may capture its own windows without the Screen Recording
+permission), handy for checking the UI.
 
 ## License
 

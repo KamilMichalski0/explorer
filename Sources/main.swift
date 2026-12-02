@@ -2,6 +2,7 @@
 // Started with --background (login agent) it waits without a window or Dock icon.
 import AppKit
 import Carbon
+import ScreenCaptureKit
 
 private var hotKeyAction: (() -> Void)?
 
@@ -23,19 +24,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         snapshotIfRequested()
     }
 
-    /// Developer aid: `Explorer --snapshot <file.png> [folder]` renders its own window to a PNG
-    /// (no Screen Recording permission needed) and quits.
+    /// Developer aid: `Explorer --snapshot <file.png> [folder] [more folders as tabs]` captures its own
+    /// window as it appears on screen (ScreenCaptureKit, own windows need no permission) and quits.
     private func snapshotIfRequested() {
         let args = CommandLine.arguments
         guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
         let out = URL(fileURLWithPath: args[i + 1])
         if i + 2 < args.count { windows.last?.navigate(to: URL(fileURLWithPath: args[i + 2])) }
+        for extra in args.dropFirst(i + 3) { windows.last?.openInNewTab(URL(fileURLWithPath: extra)) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView?.superview,
-                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: out)
-            exit(0)
+            guard let number = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.windowNumber
+            else { exit(1) }
+            SCShareableContent.getCurrentProcessShareableContent { content, error in
+                guard let scw = content?.windows.first(where: { $0.windowID == CGWindowID(number) }) else {
+                    FileHandle.standardError.write("snapshot: \(String(describing: error))\n".data(using: .utf8)!)
+                    exit(1)
+                }
+                let cfg = SCStreamConfiguration()
+                cfg.width = Int(scw.frame.width * 2)
+                cfg.height = Int(scw.frame.height * 2)
+                cfg.ignoreShadowsSingleWindow = true
+                SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: scw),
+                                                 configuration: cfg) { image, error in
+                    guard let image else {
+                        FileHandle.standardError.write("snapshot: \(String(describing: error))\n".data(using: .utf8)!)
+                        exit(1)
+                    }
+                    let rep = NSBitmapImageRep(cgImage: image)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: out)
+                    exit(0)
+                }
+            }
         }
     }
 
@@ -75,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: Windows
 
     @discardableResult
-    func openWindow(at url: URL? = nil, selecting: [URL] = [], tabbedWith parent: NSWindow? = nil) -> BrowserWindowController {
+    func openWindow(at url: URL? = nil, selecting: [URL] = []) -> BrowserWindowController {
         NSApp.setActivationPolicy(.regular)
         let home = FileManager.default.homeDirectoryForCurrentUser
         let start = url ?? Settings.lastFolder.flatMap { FS.isDirectory($0) ? $0 : nil } ?? home
@@ -85,12 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.windows.removeAll { $0 === closed }
             if self?.windows.isEmpty == true { NSApp.setActivationPolicy(.accessory) }
         }
-        wc.onNewTab = { [weak self] from in
-            self?.openWindow(at: from.current, tabbedWith: from.window)
-        }
-        if let parent, let w = wc.window {
-            parent.addTabbedWindow(w, ordered: .above)
-        } else if let last = windows.last?.window, let w = wc.window {
+        if let last = windows.last?.window, let w = wc.window {
             w.setFrameTopLeftPoint(w.cascadeTopLeft(from: NSPoint(x: last.frame.minX, y: last.frame.maxY)))
         }
         windows.append(wc)
@@ -116,6 +130,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: Menu bar
+
+    /// Cmd+Shift+] / [ (macOS habit) and Cmd+1...9: work from the keyboard, not shown in the menu.
+    private func hiddenTabShortcuts() -> [NSMenuItem] {
+        var items: [NSMenuItem] = []
+        func hidden(_ action: Selector, _ key: String, _ mods: NSEvent.ModifierFlags, tag: Int = 0) {
+            let i = NSMenuItem(title: "", action: action, keyEquivalent: key)
+            i.keyEquivalentModifierMask = mods
+            i.tag = tag
+            i.isHidden = true
+            i.allowsKeyEquivalentWhenHidden = true
+            items.append(i)
+        }
+        hidden(#selector(BrowserWindowController.nextTab(_:)), "]", [.command, .shift])
+        hidden(#selector(BrowserWindowController.previousTab(_:)), "[", [.command, .shift])
+        for n in 1...9 { hidden(#selector(BrowserWindowController.selectTabByNumber(_:)), "\(n)", .command, tag: n) }
+        return items
+    }
 
     private func buildMainMenu() {
         let main = NSMenu()
@@ -148,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         _ = submenu("menu.file", [
             item("file.newWindow", #selector(newWindow(_:)), "n", target: self),
-            item("file.newTab", #selector(NSResponder.newWindowForTab(_:)), "t"),
+            item("file.newTab", #selector(BrowserWindowController.newTab(_:)), "t"),
             item("menu.newFolder", #selector(BrowserWindowController.newFolder(_:)), "n", [.command, .shift]),
             item("menu.newTextFile", #selector(BrowserWindowController.newTextFile(_:)), "n", [.command, .option]),
             .separator(),
@@ -156,7 +187,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item("menu.terminal", #selector(BrowserWindowController.openTerminalHere(_:))),
             item("menu.showInFinder", #selector(BrowserWindowController.showInFinder(_:))),
             .separator(),
-            item("file.close", #selector(NSWindow.performClose(_:)), "w"),
+            item("tab.close", #selector(BrowserWindowController.closeTab(_:)), "w"),
+            item("file.close", #selector(NSWindow.performClose(_:)), "w", [.command, .shift]),
         ])
         _ = submenu("menu.edit", [
             item("menu.cut", #selector(BrowserWindowController.cut(_:)), "x"),
@@ -189,7 +221,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let windowMenu = submenu("menu.window", [
             item("window.minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
             item("window.zoom", #selector(NSWindow.performZoom(_:))),
-        ])
+            .separator(),
+            item("tab.next", #selector(BrowserWindowController.nextTab(_:)), "\t", .control),
+            item("tab.previous", #selector(BrowserWindowController.previousTab(_:)), "\t", [.control, .shift]),
+        ] + hiddenTabShortcuts())
         NSApp.mainMenu = main
         NSApp.windowsMenu = windowMenu
     }

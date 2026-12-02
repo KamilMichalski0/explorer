@@ -21,6 +21,13 @@ final class FileTableView: NSTableView {
         }
     }
 
+    /// Middle click on a folder opens it in a new tab, like in Windows 11.
+    override func otherMouseUp(with event: NSEvent) {
+        guard event.buttonNumber == 2 else { return super.otherMouseUp(with: event) }
+        let row = self.row(at: convert(event.locationInWindow, from: nil))
+        controller?.openInNewTab(row: row)
+    }
+
     // Quick Look asks the responder chain who controls the panel.
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool { true }
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
@@ -45,6 +52,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     var filter = "" { didSet { apply(keeping: selectedURLs) } }
 
     var onNavigate: ((URL) -> Void)?
+    var onOpenInNewTab: ((URL) -> Void)?
     var onStatus: ((String) -> Void)?
 
     private let dateFormat: DateFormatter = {
@@ -253,6 +261,15 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         }
     }
 
+    func openInNewTab(row: Int) {
+        guard row >= 0, row < shown.count, shown[row].isDirectory else { return }
+        onOpenInNewTab?(shown[row].url)
+    }
+
+    @objc private func openSelectedInNewTab() {
+        for url in selectedURLs where FS.isDirectory(url) { onOpenInNewTab?(url) }
+    }
+
     @objc private func openWith(_ sender: NSMenuItem) {
         guard let app = sender.representedObject as? URL else { return }
         NSWorkspace.shared.open(selectedURLs, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
@@ -386,6 +403,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         if row >= 0 {
             let sel = selectedURLs
             add("menu.open", #selector(openSelection))
+            if sel.allSatisfy(FS.isDirectory) { add("menu.openInNewTab", #selector(openSelectedInNewTab)) }
             if sel.count == 1, let only = shown.first(where: { $0.url == sel[0] }), !only.isDirectory {
                 let apps = NSWorkspace.shared.urlsForApplications(toOpen: only.url).prefix(15)
                 if !apps.isEmpty {

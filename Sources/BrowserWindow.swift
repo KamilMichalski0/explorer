@@ -7,7 +7,10 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
     let sidebar = SidebarController()
     let list = FileListController()
     var onClose: ((BrowserWindowController) -> Void)?
-    var onNewTab: ((BrowserWindowController) -> Void)?
+
+    private let tabBar = TabBarView()
+    private var tabs: [TabState] = []
+    private var active = 0
 
     private let address = NSTextField()
     private let search = NSSearchField()
@@ -25,8 +28,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         window.minSize = NSSize(width: 600, height: 320)
-        window.tabbingMode = .automatic
-        window.tabbingIdentifier = "ExplorerWindow"
+        window.tabbingMode = .disallowed                      // our own Windows 11-style tabs instead
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        // An empty compact toolbar makes the title bar 40 pt tall; the tabs live inside it.
+        window.toolbar = NSToolbar(identifier: "ExplorerTitlebar")
+        window.toolbarStyle = .unifiedCompact
+        tabs = [TabState(url: url)]
         super.init(window: window)
         window.delegate = self
         buildLayout()
@@ -36,6 +44,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         sidebar.onSelect = { [weak self] url in self?.navigate(to: url) }
         list.onNavigate = { [weak self] url in self?.navigate(to: url) }
         list.onStatus = { [weak self] text in self?.status.stringValue = text }
+        list.onOpenInNewTab = { [weak self] url in self?.openInNewTab(url) }
+        tabBar.onSelect = { [weak self] i in self?.activate(i) }
+        tabBar.onClose = { [weak self] i in self?.closeTab(at: i) }
+        tabBar.onNew = { [weak self] in self?.newTab(nil) }
+        tabBar.onMove = { [weak self] from, to in self?.moveTab(from, to) }
+        tabBar.onDuplicate = { [weak self] i in self?.duplicateTab(i) }
+        tabBar.onCloseOthers = { [weak self] i in self?.closeOtherTabs(i) }
+        tabBar.onCloseToRight = { [weak self] i in self?.closeTabsToRight(i) }
         NotificationCenter.default.addObserver(self, selector: #selector(hiddenChanged), name: .showHiddenChanged, object: nil)
         navigate(to: url, record: false)
         window.initialFirstResponder = list.table
@@ -77,11 +93,18 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         search.delegate = self
         search.widthAnchor.constraint(equalToConstant: 200).isActive = true
 
-        let bar = NSStackView(views: [backButton, forwardButton, upButton, refresh, address, search])
-        bar.orientation = .horizontal
-        bar.spacing = 6
-        bar.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
+        let stack = NSStackView(views: [backButton, forwardButton, upButton, refresh, address, search])
+        stack.orientation = .horizontal
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 8, left: 10, bottom: 8, right: 10)
         address.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        let bar = FillView(color: TabColors.active)         // same colour as the selected tab
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        bar.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: bar.topAnchor), stack.bottomAnchor.constraint(equalTo: bar.bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: bar.leadingAnchor), stack.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+        ])
 
         let split = NSSplitView()
         split.isVertical = true
@@ -98,11 +121,22 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         let line1 = NSBox(), line2 = NSBox()
         [line1, line2].forEach { $0.boxType = .separator }
 
+        // The tab strip goes into the title bar itself, behind the window buttons: views placed
+        // under a title bar are covered by it, views inside it are drawn and clickable.
+        if let close = window?.standardWindowButton(.closeButton), let titlebar = close.superview,
+           let zoom = window?.standardWindowButton(.zoomButton) {
+            tabBar.frame = titlebar.bounds
+            tabBar.autoresizingMask = [.width, .height]
+            titlebar.addSubview(tabBar, positioned: .below, relativeTo: close)
+            tabBar.leadingInset = zoom.frame.maxX + 14
+        }
+
         for v in [bar, line1, split, line2, status] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(v)
         }
         NSLayoutConstraint.activate([
+            bar.heightAnchor.constraint(equalToConstant: 44),
             bar.topAnchor.constraint(equalTo: content.topAnchor),
             bar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             bar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -138,6 +172,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
             forwardStack.removeAll()
         }
         current = target
+        if tabs.indices.contains(active) { tabs[active].url = target }
         list.load(target, selecting: selecting)
         address.stringValue = target.path
         window?.title = FS.displayName(target)
@@ -151,6 +186,118 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         backButton.isEnabled = !backStack.isEmpty
         forwardButton.isEnabled = !forwardStack.isEmpty
         upButton.isEnabled = target.path != "/"
+        refreshTabBar()
+    }
+
+    // MARK: Tabs
+
+    /// Moves the red / yellow / green buttons down so they line up with the tabs
+    /// (AppKit puts them back on resize and full screen, so this runs again then).
+    private func alignWindowButtons() {
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
+        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+            guard let b = window.standardWindowButton(type), let container = b.superview else { continue }
+            // Centre of the button at the centre of the tabs, measured from the top of the title bar.
+            let centreFromTop = container.frame.height - TabBarView.tabHeight / 2
+            let y = container.frame.height - centreFromTop - b.frame.height / 2
+            b.setFrameOrigin(NSPoint(x: b.frame.minX, y: max(0, y)))
+        }
+    }
+
+    func windowDidResize(_ note: Notification) { alignWindowButtons() }
+    func windowDidExitFullScreen(_ note: Notification) { alignWindowButtons() }
+
+    private func refreshTabBar() {
+        tabBar.update(tabs.map { (FS.displayName($0.url), FolderArt.icon(for: $0.url), $0.url.path) }, selected: active)
+    }
+
+    /// Stores the live state (history, selection, scroll) into the active tab.
+    private func saveActive() {
+        guard tabs.indices.contains(active) else { return }
+        tabs[active].url = current
+        tabs[active].back = backStack
+        tabs[active].forward = forwardStack
+        tabs[active].selection = list.selectedURLs
+        tabs[active].scroll = list.scroll.contentView.bounds.origin
+    }
+
+    /// Shows tab `i` without saving the one being left (used after it was removed).
+    private func load(_ i: Int) {
+        active = i
+        let t = tabs[i]
+        backStack = t.back
+        forwardStack = t.forward
+        navigate(to: t.url, record: false, selecting: t.selection)
+        list.scroll.contentView.scroll(to: t.scroll)
+        list.scroll.reflectScrolledClipView(list.scroll.contentView)
+    }
+
+    func activate(_ i: Int) {
+        guard tabs.indices.contains(i), i != active else { return }
+        saveActive()
+        load(i)
+    }
+
+    /// Cmd+T and the + button: a new tab with the home folder, like Windows 11.
+    @objc func newTab(_ sender: Any?) {
+        saveActive()
+        tabs.append(TabState(url: FileManager.default.homeDirectoryForCurrentUser))
+        load(tabs.count - 1)
+        window?.makeFirstResponder(list.table)
+    }
+
+    /// Middle click or "Open in new tab": opens next to the current tab, in the background.
+    func openInNewTab(_ url: URL) {
+        saveActive()
+        tabs.insert(TabState(url: url.standardizedFileURL), at: active + 1)
+        refreshTabBar()
+    }
+
+    func closeTab(at i: Int) {
+        guard tabs.indices.contains(i) else { return }
+        if tabs.count == 1 { window?.performClose(nil); return }
+        saveActive()
+        tabs.remove(at: i)
+        if i < active { active -= 1; refreshTabBar() }
+        else if i == active { load(min(i, tabs.count - 1)) }
+        else { refreshTabBar() }
+    }
+
+    @objc func closeTab(_ sender: Any?) { closeTab(at: active) }
+
+    private func moveTab(_ from: Int, _ to: Int) {
+        saveActive()
+        let t = tabs.remove(at: from)
+        tabs.insert(t, at: to)
+        if active == from { active = to }
+        else if from < active && to >= active { active -= 1 }
+        else if from > active && to <= active { active += 1 }
+        refreshTabBar()
+    }
+
+    private func duplicateTab(_ i: Int) {
+        saveActive()
+        tabs.insert(tabs[i], at: i + 1)
+        load(i + 1)
+    }
+
+    private func closeOtherTabs(_ i: Int) {
+        saveActive()
+        tabs = [tabs[i]]
+        load(0)
+    }
+
+    private func closeTabsToRight(_ i: Int) {
+        saveActive()
+        tabs.removeSubrange((i + 1)...)
+        if active > i { load(i) } else { refreshTabBar() }
+    }
+
+    @objc func nextTab(_ sender: Any?) { activate((active + 1) % tabs.count) }
+    @objc func previousTab(_ sender: Any?) { activate((active - 1 + tabs.count) % tabs.count) }
+    /// Cmd+1...Cmd+8 pick a tab, Cmd+9 the last one (menu item tag = number).
+    @objc func selectTabByNumber(_ sender: NSMenuItem) {
+        activate(sender.tag == 9 ? tabs.count - 1 : min(sender.tag - 1, tabs.count - 1))
     }
 
     @objc func goBack(_ sender: Any?) {
@@ -267,6 +414,7 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         case #selector(goBack(_:)): return !backStack.isEmpty
         case #selector(goForward(_:)): return !forwardStack.isEmpty
         case #selector(goUp(_:)): return current.path != "/"
+        case #selector(nextTab(_:)), #selector(previousTab(_:)): return tabs.count > 1
         case #selector(toggleHidden(_:)):
             item.state = Settings.showHidden ? .on : .off
             return true
@@ -281,10 +429,13 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
 
     // MARK: Window
 
-    /// Cmd+T and the + button in the tab bar.
-    override func newWindowForTab(_ sender: Any?) { onNewTab?(self) }
+    override func showWindow(_ sender: Any?) {
+        super.showWindow(sender)
+        alignWindowButtons()
+    }
 
     func windowDidBecomeKey(_ note: Notification) {
+        alignWindowButtons()
         if window?.firstResponder === window { window?.makeFirstResponder(list.table) }
     }
 

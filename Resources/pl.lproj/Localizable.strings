@@ -11,7 +11,7 @@
 "menu.window" = "Okno";
 "file.newWindow" = "Nowe okno";
 "file.newTab" = "Nowa karta";
-"file.close" = "Zamknij";
+"file.close" = "Zamknij okno";
 "edit.selectAll" = "Zaznacz wszystko";
 "edit.find" = "Szukaj";
 "view.quickLook" = "Szybki podgląd";
@@ -55,3 +55,11 @@
 "status.items" = "Elementy: %d";
 "status.selected" = "Zaznaczone: %d";
 "status.noAccess" = "Brak dostępu do tego folderu";
+"tab.new" = "Nowa karta";
+"tab.duplicate" = "Duplikuj kartę";
+"tab.close" = "Zamknij kartę";
+"tab.closeOthers" = "Zamknij pozostałe karty";
+"tab.closeRight" = "Zamknij karty po prawej";
+"tab.next" = "Następna karta";
+"tab.previous" = "Poprzednia karta";
+"menu.openInNewTab" = "Otwórz w nowej karcie";
