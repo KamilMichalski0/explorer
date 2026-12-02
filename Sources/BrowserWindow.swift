@@ -255,6 +255,14 @@ final class BrowserWindowController: NSWindowController, NSWindowDelegate, NSTex
         window?.makeFirstResponder(list.table)
     }
 
+    /// A folder from outside the app: a new tab at the end, shown at once (like a link in Chrome).
+    func openTabInFront(_ url: URL, selecting: [URL] = []) {
+        saveActive()
+        tabs.append(TabState(url: url.standardizedFileURL, selection: selecting))
+        load(tabs.count - 1)
+        window?.makeFirstResponder(list.table)
+    }
+
     /// Middle click or "Open in new tab": opens next to the current tab, in the background.
     func openInNewTab(_ url: URL) {
         saveActive()

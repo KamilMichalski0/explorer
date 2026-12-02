@@ -92,12 +92,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                let path = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                    .queryItems?.first(where: { $0.name == "path" })?.value {
                 let item = URL(fileURLWithPath: path)
-                openWindow(at: item.deletingLastPathComponent(), selecting: [item])
+                openFromOutside(item.deletingLastPathComponent(), selecting: [item])
                 continue
             }
-            if FS.isDirectory(url) { openWindow(at: url) }
-            else { openWindow(at: url.deletingLastPathComponent(), selecting: [url]) }
+            if FS.isDirectory(url) { openFromOutside(url) }
+            else { openFromOutside(url.deletingLastPathComponent(), selecting: [url]) }
         }
+    }
+
+    /// A folder sent from outside (Finder redirect, `open`, Open With): a new tab in the most
+    /// recently used window, like a link in Chrome; a new window only when there is none.
+    private func openFromOutside(_ url: URL, selecting: [URL] = []) {
+        let front = NSApp.orderedWindows.compactMap { w in windows.first { $0.window === w } }.first
+            ?? windows.last
+        guard let wc = front, let w = wc.window else { openWindow(at: url, selecting: selecting); return }
+        NSApp.setActivationPolicy(.regular)
+        if w.isMiniaturized { w.deminiaturize(nil) }
+        wc.openTabInFront(url, selecting: selecting)
+        w.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: Windows

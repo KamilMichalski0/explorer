@@ -29,6 +29,8 @@ browsing and managing files the Windows way.
   Close Other Tabs / Close Tabs to the Right. Middle-click a folder or use "Open in New Tab"
   to open it in a background tab. Each tab keeps its own history, selection and scroll position.
   Cmd+T new tab, Cmd+W close tab, Ctrl+Tab / Ctrl+Shift+Tab switch, Cmd+1...9 pick a tab.
+- Folders opened from outside (`open`, Open With, the Finder redirect) open as a new tab in the
+  most recently used window, like links in Chrome; a new window only when none is open.
 - Search field filters the current folder. New window with Cmd+N.
 - **Cmd+Option+E** anywhere opens a new Explorer window (like Win+E).
 - **Yellow folders** in the Windows colour scheme, with small glyphs on special folders
