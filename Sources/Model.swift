@@ -56,7 +56,13 @@ enum Settings {
 
 final class FileItem {
     let url: URL
+    /// The real name on disk.
     let name: String
+    /// What the list shows: folders use the system's localized name ("Dokumenty" for
+    /// Documents), files keep their real name with the extension, like Explorer.
+    let displayName: String
+    /// System folders shown under a localized name must keep their real name on disk.
+    var isLocalizedSystemFolder: Bool { displayName != name }
     /// A real folder; packages such as .app bundles count as files, like in Finder.
     let isDirectory: Bool
     let size: Int64?
@@ -74,6 +80,7 @@ final class FileItem {
         let dir = (v?.isDirectory ?? false) && !(v?.isPackage ?? false)
         isDirectory = dir
         name = url.lastPathComponent
+        displayName = dir ? FS.displayName(url) : name
         size = dir ? nil : v?.fileSize.map(Int64.init)
         modified = v?.contentModificationDate
         kind = v?.localizedTypeDescription ?? ""

@@ -112,7 +112,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     private func apply(keeping keep: [URL]) {
         let hidden = Settings.showHidden
         let needle = filter.trimmingCharacters(in: .whitespaces)
-        shown = items.filter { (hidden || !$0.isHidden) && (needle.isEmpty || $0.name.localizedCaseInsensitiveContains(needle)) }
+        shown = items.filter { (hidden || !$0.isHidden) && (needle.isEmpty || $0.displayName.localizedCaseInsensitiveContains(needle)) }
         sort()
         table.reloadData()
         select(keep)
@@ -132,7 +132,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             default: r = .orderedSame
             }
             if r == .orderedSame {
-                let byName = a.name.localizedStandardCompare(b.name)
+                let byName = a.displayName.localizedStandardCompare(b.displayName)
                 return d.key == "name" || d.key == nil ? (asc ? byName == .orderedAscending : byName == .orderedDescending)
                                                        : byName == .orderedAscending
             }
@@ -177,7 +177,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             ?? makeCell(col.identifier, withIcon: isName)
         switch col.identifier.rawValue {
         case "name":
-            cell.textField?.stringValue = item.name
+            cell.textField?.stringValue = item.displayName
+            cell.textField?.isEditable = !item.isLocalizedSystemFolder
             cell.imageView?.image = item.icon
             cell.alphaValue = item.isHidden || isCutPending(item.url) ? 0.5 : 1
         case "date": cell.textField?.stringValue = item.modified.map(dateFormat.string) ?? ""
@@ -262,6 +263,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
     @objc func renameSelection() {
         let row = table.selectedRow
         guard row >= 0, table.selectedRowIndexes.count == 1 else { return }
+        if shown[row].isLocalizedSystemFolder { NSSound.beep(); return }   // Desktop, Documents... stay as they are
         table.editColumn(table.column(withIdentifier: .init("name")), row: row, with: nil, select: true)
         // Like Explorer: select the name without the extension.
         if let editor = table.currentEditor() as? NSTextView, !shown[row].isDirectory {
@@ -276,8 +278,8 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
         guard row >= 0, row < shown.count else { return }
         let item = shown[row]
         let newName = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !newName.isEmpty, newName != item.name, !newName.contains("/") else {
-            field.stringValue = item.name
+        guard !item.isLocalizedSystemFolder, !newName.isEmpty, newName != item.name, !newName.contains("/") else {
+            field.stringValue = item.displayName
             return
         }
         let dest = item.url.deletingLastPathComponent().appendingPathComponent(newName)
@@ -285,7 +287,7 @@ final class FileListController: NSObject, NSTableViewDataSource, NSTableViewDele
             try FileManager.default.moveItem(at: item.url, to: dest)
             reload(selecting: [dest])
         } catch {
-            field.stringValue = item.name
+            field.stringValue = item.displayName
             NSApp.presentError(error)
         }
     }
