@@ -36,7 +36,7 @@ browsing and managing files the Windows way.
   all drawn in code (`Sources/FolderArt.swift`).
 - Live refresh when files change, remembers the last folder, window size and columns.
 - `pl-spartcom-explorer://reveal?path=<path>` opens the folder containing `<path>` with it
-  selected. [FinderExplorer](https://github.com/KamilMichalski0) uses it to send folders that
+  selected. The companion app FinderExplorer uses it to send folders that
   Finder opens to Explorer.
 - Menu and UI follow the system language (English and Polish included).
 
