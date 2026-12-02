@@ -1,0 +1,194 @@
+// App: menu bar, windows and tabs, the global Cmd+Option+E shortcut (like Win+E).
+// Started with --background (login agent) it waits without a window or Dock icon.
+import AppKit
+import Carbon
+
+private var hotKeyAction: (() -> Void)?
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var windows: [BrowserWindowController] = []
+    private var hotKey: EventHotKeyRef?
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        buildMainMenu()
+        NSApp.applicationIconImage = NSWorkspace.shared.icon(for: .folder)
+        registerHotKey()
+        if CommandLine.arguments.contains("--background") {
+            NSApp.setActivationPolicy(.accessory)
+        } else {
+            openWindow()
+        }
+        snapshotIfRequested()
+    }
+
+    /// Developer aid: `Explorer --snapshot <file.png> [folder]` renders its own window to a PNG
+    /// (no Screen Recording permission needed) and quits.
+    private func snapshotIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--snapshot"), i + 1 < args.count else { return }
+        let out = URL(fileURLWithPath: args[i + 1])
+        if i + 2 < args.count { windows.last?.navigate(to: URL(fileURLWithPath: args[i + 2])) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard let view = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?.contentView?.superview,
+                  let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: out)
+            exit(0)
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ app: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { openWindow() }
+        return true
+    }
+
+    /// `open -a Explorer /some/folder` and "Open With > Explorer".
+    func application(_ app: NSApplication, open urls: [URL]) {
+        for url in urls {
+            if FS.isDirectory(url) { openWindow(at: url) }
+            else { openWindow(at: url.deletingLastPathComponent(), selecting: [url]) }
+        }
+    }
+
+    // MARK: Windows
+
+    @discardableResult
+    func openWindow(at url: URL? = nil, selecting: [URL] = [], tabbedWith parent: NSWindow? = nil) -> BrowserWindowController {
+        NSApp.setActivationPolicy(.regular)
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let start = url ?? Settings.lastFolder.flatMap { FS.isDirectory($0) ? $0 : nil } ?? home
+        let wc = BrowserWindowController(url: start)
+        if !selecting.isEmpty { wc.navigate(to: start, record: false, selecting: selecting) }
+        wc.onClose = { [weak self] closed in
+            self?.windows.removeAll { $0 === closed }
+            if self?.windows.isEmpty == true { NSApp.setActivationPolicy(.accessory) }
+        }
+        wc.onNewTab = { [weak self] from in
+            self?.openWindow(at: from.current, tabbedWith: from.window)
+        }
+        if let parent, let w = wc.window {
+            parent.addTabbedWindow(w, ordered: .above)
+        } else if let last = windows.last?.window, let w = wc.window {
+            w.setFrameTopLeftPoint(w.cascadeTopLeft(from: NSPoint(x: last.frame.minX, y: last.frame.maxY)))
+        }
+        windows.append(wc)
+        wc.showWindow(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        return wc
+    }
+
+    @objc func newWindow(_ sender: Any?) { openWindow() }
+
+    // MARK: Global shortcut
+
+    private func registerHotKey() {
+        hotKeyAction = { [weak self] in self?.openWindow() }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ -> OSStatus in
+            DispatchQueue.main.async { hotKeyAction?() }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4558_504C), id: 1)   // "EXPL"
+        RegisterEventHotKey(UInt32(kVK_ANSI_E), UInt32(cmdKey | optionKey), id,
+                            GetApplicationEventTarget(), 0, &hotKey)
+    }
+
+    // MARK: Menu bar
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+        func submenu(_ titleKey: String, _ items: [NSMenuItem]) -> NSMenu {
+            let holder = NSMenuItem()
+            let menu = NSMenu(title: L(titleKey))
+            items.forEach(menu.addItem)
+            holder.submenu = menu
+            main.addItem(holder)
+            return menu
+        }
+        func item(_ key: String, _ action: Selector, _ eq: String = "",
+                  _ mods: NSEvent.ModifierFlags = .command, target: AnyObject? = nil) -> NSMenuItem {
+            let i = NSMenuItem(title: L(key), action: action, keyEquivalent: eq)
+            i.keyEquivalentModifierMask = mods
+            i.target = target
+            return i
+        }
+        let up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
+        let backspace = String(UnicodeScalar(NSBackspaceCharacter)!)
+
+        _ = submenu("Explorer", [
+            item("app.about", #selector(NSApplication.orderFrontStandardAboutPanel(_:))),
+            .separator(),
+            item("app.hide", #selector(NSApplication.hide(_:)), "h"),
+            item("app.hideOthers", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
+            item("app.showAll", #selector(NSApplication.unhideAllApplications(_:))),
+            .separator(),
+            item("app.quit", #selector(NSApplication.terminate(_:)), "q"),
+        ])
+        _ = submenu("menu.file", [
+            item("file.newWindow", #selector(newWindow(_:)), "n", target: self),
+            item("file.newTab", #selector(NSResponder.newWindowForTab(_:)), "t"),
+            item("menu.newFolder", #selector(BrowserWindowController.newFolder(_:)), "n", [.command, .shift]),
+            item("menu.newTextFile", #selector(BrowserWindowController.newTextFile(_:)), "n", [.command, .option]),
+            .separator(),
+            item("menu.trash", #selector(BrowserWindowController.moveToTrash(_:)), backspace),
+            item("menu.terminal", #selector(BrowserWindowController.openTerminalHere(_:))),
+            item("menu.showInFinder", #selector(BrowserWindowController.showInFinder(_:))),
+            .separator(),
+            item("file.close", #selector(NSWindow.performClose(_:)), "w"),
+        ])
+        _ = submenu("menu.edit", [
+            item("menu.cut", #selector(BrowserWindowController.cut(_:)), "x"),
+            item("menu.copy", #selector(BrowserWindowController.copy(_:)), "c"),
+            item("menu.paste", #selector(BrowserWindowController.paste(_:)), "v"),
+            item("edit.selectAll", #selector(NSResponder.selectAll(_:)), "a"),
+            .separator(),
+            item("menu.copyPath", #selector(BrowserWindowController.copyPath(_:)), "c", [.command, .option]),
+            item("menu.rename", #selector(BrowserWindowController.renameItem(_:))),
+            .separator(),
+            item("edit.find", #selector(BrowserWindowController.focusSearch(_:)), "f"),
+        ])
+        _ = submenu("menu.view", [
+            item("menu.showHidden", #selector(BrowserWindowController.toggleHidden(_:)), ".", [.command, .shift]),
+            item("menu.refresh", #selector(BrowserWindowController.refresh(_:)), "r"),
+            item("view.quickLook", #selector(BrowserWindowController.quickLook(_:)), "y"),
+        ])
+        _ = submenu("menu.go", [
+            item("go.back", #selector(BrowserWindowController.goBack(_:)), "["),
+            item("go.forward", #selector(BrowserWindowController.goForward(_:)), "]"),
+            item("go.up", #selector(BrowserWindowController.goUp(_:)), up),
+            .separator(),
+            item("go.home", #selector(BrowserWindowController.goHome(_:)), "h", [.command, .shift]),
+            item("go.desktop", #selector(BrowserWindowController.goDesktop(_:)), "d", [.command, .shift]),
+            item("go.downloads", #selector(BrowserWindowController.goDownloads(_:)), "l", [.command, .option]),
+            item("go.applications", #selector(BrowserWindowController.goApplications(_:)), "a", [.command, .shift]),
+            .separator(),
+            item("go.address", #selector(BrowserWindowController.focusAddress(_:)), "l"),
+        ])
+        let windowMenu = submenu("menu.window", [
+            item("window.minimize", #selector(NSWindow.performMiniaturize(_:)), "m"),
+            item("window.zoom", #selector(NSWindow.performZoom(_:))),
+        ])
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windowMenu
+    }
+}
+
+// One instance at a time; a second launch just opens a window in the first one.
+if !CommandLine.arguments.contains("--snapshot"),
+   let other = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
+    .first(where: { $0.processIdentifier != getpid() }) {
+    if !CommandLine.arguments.contains("--background") {
+        other.activate()
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "") {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+    exit(0)
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.run()

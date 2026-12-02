@@ -1,0 +1,65 @@
+# Explorer
+
+A Windows Explorer-style file manager for macOS, written in Swift with AppKit and no
+dependencies. Finder stays for the desktop and Open/Save dialogs; Explorer is for
+browsing and managing files the Windows way.
+
+## Features
+
+- **Address bar** you can type or paste a path into (`~` works, Tab completes folder
+  names, Esc reverts). Back, Forward and Up buttons.
+- **Folder tree** on the left (Favorites and Locations), loaded lazily, always expanded
+  to the folder you are in.
+- **List view** with Name, Date Modified, Type and Size columns, folders first, click
+  a header to sort, alternating rows, status bar with item and selection counts.
+- **Windows keys**: Return opens, F2 renames (the name is selected without the
+  extension), Delete moves to the Trash, Space shows Quick Look, Option+Left / Right / Up
+  go back / forward / up.
+- **Cut, copy, paste** files with Cmd+X / Cmd+C / Cmd+V, also to and from Finder.
+  Name clashes get " (2)", " (3)"...
+- **Right-click menu**: Open, Open With, Cut, Copy, Paste into Folder, Copy Path,
+  Rename, Move to Trash, Open in Terminal, Show in Finder; on empty space New Folder,
+  New Text Document, Paste, Refresh, Show Hidden Files.
+- **Drag and drop** within the app, onto tree folders, and to or from other apps
+  (same disk moves, another disk or Option copies).
+- Search field filters the current folder. Windows and tabs (Cmd+N, Cmd+T).
+- **Cmd+Option+E** anywhere opens a new Explorer window (like Win+E).
+- Live refresh when files change, remembers the last folder, window size and columns.
+- Menu and UI follow the system language (English and Polish included).
+
+## Installation
+
+Requires macOS 13+ and the Xcode command line tools (`xcode-select --install`).
+
+```sh
+./make-cert.sh   # once: a local signing certificate, so folder access survives rebuilds
+./build.sh       # builds, installs to /Applications and opens it
+```
+
+Run in the background from login, so Cmd+Option+E always works:
+
+```sh
+cp pl.spartcom.explorer.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/pl.spartcom.explorer.plist
+```
+
+macOS asks once for access to Desktop, Documents and Downloads. Some system folders
+need Full Disk Access (System Settings → Privacy & Security).
+
+Settings without UI (`defaults write pl.spartcom.explorer <key> <value>`):
+`terminalApp` - path of the terminal used by "Open in Terminal" (default Terminal.app).
+
+## Code
+
+- `Sources/Model.swift` - file items, file operations, clipboard with cut, folder watching
+- `Sources/Sidebar.swift` - folder tree, drag and drop rules
+- `Sources/FileList.swift` - list, keys, rename, context menu, Quick Look
+- `Sources/BrowserWindow.swift` - window, address bar, navigation, search, status bar
+- `Sources/main.swift` - app, menu bar, windows and tabs, global shortcut
+
+`Explorer --snapshot out.png [folder]` renders the window to a PNG and quits
+(handy for checking the UI without Screen Recording permission).
+
+## License
+
+MIT
